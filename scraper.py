@@ -38,8 +38,10 @@ DOMINIOS_PROHIBIDOS = [
     "google", "boe.es", "agenciatributaria", "correos.es", "sentry", "wix", "example",
     "wordpress", "cloudflare", "github", "amazonaws", "cs.money", "steampowered",
     "wikipedia", "tripadvisor", "booking", "amazon", "ebay", "aliexpress", "milanuncios",
-    "wallapop", "infojobs", "indeed", "glassdoor", "expansion.com", "eleconomista",
-    "cincodias", "diariodelpuerto", "elvigia", "veintepies", "transportexxi"
+    "wallapop", "infojobs", "indeed", "glassdoor", "randstad", "adecco", "manpower",
+    "hays", "michaelpage", "turijobs", "tecnoempleo", "jobatus", "jooble", "computrabajo",
+    "expansion.com", "eleconomista", "cincodias", "diariodelpuerto", "elvigia",
+    "veintepies", "transportexxi"
 ]
 
 EXTENSIONES_BASURA = [
@@ -53,7 +55,14 @@ PALABRAS_BASURA_EMAIL = [
     "tailwind", "angular", "vue", "next", "nuxt", "vite", "rollup", "eslint",
     "prettier", "axios", "swiper", "polyfill", "core-js", "moment", "dayjs",
     "privacidad", "privacy", "rgpd", "lopd", "protecciondedatos", "dpo",
-    "webmaster", "postmaster", "abuse", "hostmaster", "root", "admin@", "support@wix"
+    "webmaster", "postmaster", "abuse", "hostmaster", "root", "support@wix"
+]
+
+PREFIJOS_RECEPCION_PROHIBIDOS = [
+    "info", "contacto", "contact", "administracion", "contabilidad", "facturacion",
+    "factura", "rrhh", "empleo", "cv", "seleccion", "recepcion", "secretaria",
+    "marketing", "comunicacion", "prensa", "web", "soporte", "support",
+    "atencioncliente", "cliente", "clientes", "admin", "general", "oficina"
 ]
 
 PALABRAS_SECTOR_LOGISTICO = [
@@ -103,6 +112,13 @@ def es_email_valido(email):
         return False
     local_part, dom_part = partes[0], partes[1]
 
+    # Bloquea buzones genericos de recepcion (info@, contacto@, administracion@, etc.)
+    if local_part in PREFIJOS_RECEPCION_PROHIBIDOS:
+        return False
+    if any(local_part.startswith(p + ".") or local_part.startswith(p + "_") for p in ["info", "contacto", "admin", "rrhh", "contabilidad"]):
+        return False
+
+    # Bloquea versiones de paquetes JS tipo react-dom@18.2.0
     if re.match(r"^\d+(\.\d+)+$", dom_part):
         return False
     if re.match(r"^\d{2,}", local_part):
@@ -166,14 +182,17 @@ def guardar(empresa, email, origen, cargo="Operaciones / Trafico", tel=None, web
             "contexto_empresa": contexto
         }).execute()
         guardados_hoy += 1
-        print(f"[CAZADO {guardados_hoy}/{OBJETIVO_NUEVOS_LUNES}] {nombre_limpio} | {email_limpio}")
+        print(f"[CAZADO {guardados_hoy}/{OBJETIVO_NUEVOS_LUNES}] {nombre_limpio} | {email_limpio} | {origen}")
     except Exception as e:
         error_msg = str(e).lower()
         if "duplicate" not in error_msg and "unique" not in error_msg:
             print(f"[ERROR DB] {email_limpio}: {e}")
 
 def priorizar_emails(lista_emails):
-    prioridades = ["aduanas", "trafico", "operaciones", "pricing", "import", "export", "comercial", "logistica", "fletes", "info"]
+    prioridades = [
+        "pricing", "cotizaciones", "quotes", "trafico", "aduanas", "operaciones",
+        "maritimo", "aereo", "import", "export", "fletes", "gerencia", "direccion", "comercial"
+    ]
     ordenados = sorted(
         lista_emails,
         key=lambda x: next((i for i, p in enumerate(prioridades) if p in x.lower()), 99)
@@ -205,7 +224,10 @@ def buscar_correos_por_web(dominio, nombre_empresa, origen_base, tel=None, web_f
     if not encontrado:
         base_url = f"https://{dominio}"
         urls_a_mirar = [web_full] if web_full else []
-        urls_a_mirar.extend([f"{base_url}/contacto", f"{base_url}/contact", f"{base_url}/aviso-legal"])
+        urls_a_mirar.extend([
+            f"{base_url}/contacto", f"{base_url}/contact",
+            f"{base_url}/equipo", f"{base_url}/servicios", f"{base_url}/aviso-legal"
+        ])
 
         emails_hallados = set()
         for u in urls_a_mirar:
@@ -230,13 +252,13 @@ def buscar_correos_por_web(dominio, nombre_empresa, origen_base, tel=None, web_f
                 continue
 
         for e in priorizar_emails(list(emails_hallados)):
-            guardar(nombre_empresa, e, f"Web ({origen_base})", "Departamento de Trafico / Operaciones", tel, web_full, contexto)
+            guardar(nombre_empresa, e, f"Web ({origen_base})", "Departamento de Trafico / Pricing", tel, web_full, contexto)
 
 def motor_apollo():
     if not APOLLO_KEY or guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
         return
-    print("[MOTOR 1] Apollo B2B...")
-    for pagina in [1, 2]:
+    print("[MOTOR 1] Apollo B2B (Decisores con nombre)...")
+    for pagina in [1, 2, 3]:
         if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
             break
         try:
@@ -244,7 +266,7 @@ def motor_apollo():
             data = {
                 "api_key": APOLLO_KEY,
                 "q_keywords": "transitario aduanas freight forwarder logistica maritima",
-                "person_titles": ["Pricing", "Operations", "Operaciones", "Seafreight", "Aduanas", "Trafico", "CEO", "Director", "Gerente"],
+                "person_titles": ["Pricing", "Operations", "Operaciones", "Seafreight", "Airfreight", "Aduanas", "Trafico", "CEO", "Director", "Gerente"],
                 "person_locations": ["Spain"],
                 "page": pagina,
                 "per_page": 50
@@ -266,10 +288,35 @@ def motor_apollo():
         except Exception as e:
             print(f"[ERROR APOLLO] pag {pagina}: {e}")
 
+def motor_ofertas_empleo():
+    if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
+        return
+    print("[MOTOR 2] Radar de Ofertas de Empleo Activas (Dolor Real)...")
+    queries_empleo = [
+        'transitario ("buscamos" OR "incorporar" OR "vacante") ("pricing" OR "cotizaciones") Espana',
+        'transitario ("trabaja con nosotros" OR "empleo") ("trafico maritimo" OR "agente de aduanas")',
+        'agencia de aduanas ("buscamos" OR "oferta de empleo") ("operaciones" OR "despachos" OR "trafico")'
+    ]
+    for q in queries_empleo:
+        if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
+            break
+        try:
+            resultados = DDGS().text(q, max_results=8)
+            for r in resultados:
+                if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
+                    break
+                web = r.get('href', '')
+                if web and es_web_valida(web):
+                    dominio = dominio_limpio(web)
+                    buscar_correos_por_web(dominio, r.get('title', 'Agencia Transitaria'), "Oferta Empleo (Dolor Real)", web_full=web)
+            time.sleep(1.2)
+        except Exception:
+            pass
+
 def motor_serpapi(ciudad):
     if not SERPAPI_KEY or guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
         return
-    print(f"[MOTOR 2] Google Maps para {ciudad}...")
+    print(f"[MOTOR 3] Google Maps para {ciudad}...")
     try:
         res = requests.get(
             f"https://serpapi.com/search.json?engine=google_maps&q=transitario agente de aduanas {ciudad} Espana&api_key={SERPAPI_KEY}",
@@ -290,10 +337,10 @@ def motor_serpapi(ciudad):
 def motor_censos_y_federaciones(ciudad):
     if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
         return
-    print(f"[MOTOR 3] Censos y federaciones para {ciudad}...")
+    print(f"[MOTOR 4] Censos y federaciones para {ciudad}...")
     queries = [
-        f'transitario "aduanas" "{ciudad}" "flete" sitio oficial',
-        f'"agente de aduanas" OR "ATEIA" "{ciudad}" contacto email',
+        f'transitario "aduanas" "{ciudad}" ("trafico@" OR "operaciones@" OR "pricing@" OR "aduanas@")',
+        f'"agente de aduanas" OR "ATEIA" "{ciudad}" contacto departamento',
         f'operador logistico maritimo aereo "{ciudad}" "contenedores" contacto'
     ]
     for q in queries:
@@ -315,9 +362,9 @@ def motor_censos_y_federaciones(ciudad):
 def motor_google_dorking(ciudad):
     if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
         return
-    print(f"[MOTOR 4] Google Dorking para {ciudad}...")
+    print(f"[MOTOR 5] Google Dorking Operativo para {ciudad}...")
     try:
-        query = f'inurl:contacto ("transitario" OR "despacho de aduanas" OR "flete maritimo") "{ciudad}"'
+        query = f'("trafico@" OR "aduanas@" OR "pricing@" OR "operaciones@") ("transitario" OR "aduana") "{ciudad}"'
         for web in search(query, num_results=5, sleep_interval=1.5):
             if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
                 break
@@ -328,8 +375,9 @@ def motor_google_dorking(ciudad):
     except Exception:
         pass
 
-print(f"[INICIO] Objetivo lunes: {OBJETIVO_NUEVOS_LUNES} leads limpios")
+print(f"[INICIO] Objetivo lunes: {OBJETIVO_NUEVOS_LUNES} leads operativos limpios")
 motor_apollo()
+motor_ofertas_empleo()
 for ciudad in ciudades:
     if guardados_hoy >= OBJETIVO_NUEVOS_LUNES:
         print(f"[FIN] Objetivo semanal alcanzado: {guardados_hoy}/{OBJETIVO_NUEVOS_LUNES}")
@@ -338,4 +386,4 @@ for ciudad in ciudades:
     motor_censos_y_federaciones(ciudad)
     motor_google_dorking(ciudad)
 
-print(f"[COMPLETADO] Total prospectos guardados: {guardados_hoy}")
+print(f"[COMPLETADO] Total prospectos operativos guardados: {guardados_hoy}")
