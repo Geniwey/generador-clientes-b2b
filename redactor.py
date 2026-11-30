@@ -48,7 +48,7 @@ def detectar_modelos_groq():
     return respaldo
 
 MODELOS_DISPONIBLES = detectar_modelos_groq()
-print(f"🤖 Modelos Groq detectados para redacción: {MODELOS_DISPONIBLES}")
+print(f"[IA] Modelos Groq detectados: {MODELOS_DISPONIBLES}")
 
 def limpiar_respuesta_ia(texto):
     if not texto:
@@ -58,29 +58,31 @@ def limpiar_respuesta_ia(texto):
     lineas = [l.strip() for l in limpio.splitlines() if l.strip()]
     return lineas[0] if lineas else ""
 
-def redactar_rompehielos(empresa, contexto):
+def redactar_rompehielos(empresa, contexto, origen=""):
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"}
-    contexto_seguro = (contexto or "").strip() or "Transitario internacional, gestión de fletes marítimos/aéreos y despachos de aduanas."
+    contexto_seguro = (contexto or "").strip() or "Transitario internacional, gestion de fletes maritimos/aereos y despachos de aduanas."
+    es_oferta_empleo = "oferta empleo" in (origen or "").lower()
 
-    prompt = """Eres un experto en ventas B2B en el sector logístico español. 
-Tu único trabajo es escribir UNA SOLA FRASE (máximo 22 palabras) que sirva como "rompehielos" hiper-personalizado para abrir un correo.
+    prompt = """Eres un operador de trafico y comercio exterior en Espana escribiendo a otro companero del sector.
+Escribe UNA SOLA FRASE corta (maximo 20 palabras) para abrir un correo B2B directo, natural y humano.
 REGLAS ESTRICTAS:
-1. Trata siempre de "usted" (ej: "su trayectoria", "sus oficinas", "su operativa").
-2. Menciona a qué se dedican basándote en el contexto (despachos de aduanas, operativas de importación/exportación, tránsitos, etc.).
-3. NO saludes ("Hola", "Estimados", "Buenos días"). NO te despidas.
-4. NO uses comillas ni etiquetas.
-5. Ejemplo perfecto: He estado analizando su sólida trayectoria en la gestión de despachos aduaneros y tránsitos marítimos desde sus oficinas.
-6. Tono corporativo, serio y muy profesional."""
+1. PROHIBIDO usar frases tipicas de IA o aduladoras como "He estado analizando su solida trayectoria", "Me impresiona", "Espero que este mensaje le encuentre bien" o "Estimados".
+2. Habla de forma directa, natural y profesional (puedes tutear con respeto o usar plural neutro de equipo: "vi que moveis...", "vi que llevais...").
+3. Si el origen indica Oferta Empleo, menciona de forma natural que viste que estan ampliando equipo de trafico/pricing.
+4. Si no, menciona un detalle concreto de su operativa segun el contexto (fletes maritimos, grupaje, despachos de aduanas, carga aerea, puerto concreto).
+5. NO saludes ("Hola", "Buenos dias") ni te despidas. NO uses comillas.
+6. Ejemplo bueno: Vi que llevais bastante operativa de grupaje maritimo y despachos aduaneros y queria haceros una pregunta rapida.
+7. Ejemplo bueno (empleo): Vi que estais ampliando el equipo de trafico y cotizaciones y queria haceros una consulta rapida sobre vuestro flujo."""
 
     for modelo in MODELOS_DISPONIBLES:
         data = {
             "model": modelo,
             "messages": [
                 {"role": "system", "content": prompt},
-                {"role": "user", "content": f"Escribe la frase rompehielos para la empresa '{empresa}'. Contexto de su web: '{contexto_seguro[:400]}'"}
+                {"role": "user", "content": f"Empresa: '{empresa}'. Origen: '{origen}'. Contexto web: '{contexto_seguro[:400]}'"}
             ],
-            "temperature": 0.4
+            "temperature": 0.45
         }
         try:
             res = requests.post(url, headers=headers, json=data, timeout=20)
@@ -90,25 +92,25 @@ REGLAS ESTRICTAS:
                 if len(frase) > 15:
                     return frase
             elif res.status_code == 429:
-                print(f"  ⏳ Límite temporal en {modelo}, esperando 3s y probando respaldo...")
+                print(f"[RATE LIMIT] Esperando 3s en {modelo}...")
                 time.sleep(3)
                 continue
         except Exception:
             continue
     return None
 
-print("🧠 INICIANDO CEREBRO IA (GENERANDO ROMPEHIELOS PERSONALIZADOS) 🧠")
+print("[INICIO] Generando aperturas naturales para prospectos...")
 
 try:
     if not supabase:
-        print("❌ Faltan credenciales de Supabase.")
+        print("[ERROR] Faltan credenciales de Supabase.")
         exit(1)
 
     res = supabase.table("prospectos").select("*").eq("estado", "PENDIENTE").limit(350).execute()
     clientes = res.data or []
 
     if not clientes:
-        print("✅ No hay clientes nuevos para procesar.")
+        print("[OK] No hay clientes nuevos para procesar.")
 
     procesados = 0
     for c in clientes:
@@ -118,23 +120,21 @@ try:
         if procesados >= MAX_NUEVOS_POR_EJECUCION:
             break
 
-        print(f"\n✍️ Pensando rompehielos para: {c['empresa']}")
-        rompehielos = redactar_rompehielos(c['empresa'], c.get('contexto_empresa', ''))
+        print(f"[PROCESANDO] {c['empresa']}")
+        rompehielos = redactar_rompehielos(c['empresa'], c.get('contexto_empresa', ''), c.get('origen', ''))
 
         if not rompehielos:
-            print("  [!] Fallo en la IA. Saltando al siguiente.")
+            print("[AVISO] Fallo en la IA. Saltando al siguiente.")
             continue
 
         supabase.table("prospectos").update({
             "cuerpo_email": rompehielos
         }).eq("id", c['id']).execute()
         procesados += 1
-        print(f"  ✅ Frase lista y guardada ({procesados}/{MAX_NUEVOS_POR_EJECUCION}): {rompehielos}")
+        print(f"[OK {procesados}/{MAX_NUEVOS_POR_EJECUCION}] {rompehielos}")
         time.sleep(1.5)
 
-    print(f"\n📊 Total rompehielos generados hoy: {procesados}")
+    print(f"[COMPLETADO] Total aperturas generadas hoy: {procesados}")
 
 except Exception as e:
-    print(f"❌ Error general: {e}")
-
-print("\n🏁 Tarea finalizada.")
+    print(f"[ERROR GENERAL] {e}")
